@@ -141,6 +141,9 @@
   .ilist .line .what { color: var(--ink); flex: 1; }
   .ilist .line .uses { color: var(--muted); font-size: 14px; white-space: nowrap; }
   .ilist { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+  .vlist { max-height: 40vh; }
+  .vlist .line { padding: 10px 12px; }
+  .vlist .line.sel { background: var(--line); font-weight: 600; }
   .toast { position: fixed; left: 50%; bottom: 140px; transform: translateX(-50%); background: var(--ink);
     color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 15px; opacity: 0;
     transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 20; }
@@ -295,6 +298,7 @@
   <button class="btn secondary" id="mPayments">Payments</button>
   <button class="btn secondary" id="mLoadVendors">Load Vendor List</button>
   <button class="btn secondary" id="mAddVendor">Add a Vendor</button>
+  <button class="btn secondary" id="mVendors">Vendors' Commission</button>
   <button class="btn secondary" id="mResend">Send Everything Again</button>
   <button class="btn secondary" id="mItems">Item Suggestions</button>
   <button class="btn secondary" id="mBusiness">Business Name</button>
@@ -328,6 +332,22 @@
   <p class="hint">Sales and payments are kept on this phone until they are sent to BankBooks.
     Send at the end of every market day, and never clear Chrome's data for this app.</p>
   <button class="btn" id="aboutClose">Close</button>
+</dialog>
+
+<!-- Vendors' commission: tap a vendor, change the %, Save -->
+<dialog id="vlistDlg">
+  <h2>Vendors' Commission</h2>
+  <p class="hint">Tap a vendor to change their Comm %. It is used for new sales; sales already written up keep their own %.</p>
+  <label for="vlistName">Vendor</label>
+  <input id="vlistName" type="text" readonly placeholder="Tap a vendor below" tabindex="-1">
+  <label for="vlistPct">Commission %</label>
+  <input id="vlistPct" class="big center" type="text" inputmode="decimal" autocomplete="off" disabled>
+  <div class="row">
+    <button class="btn secondary" id="vlistCancel" disabled>Cancel</button>
+    <button class="btn" id="vlistSave" disabled>Save</button>
+  </div>
+  <div class="ilist vlist" id="vlist"></div>
+  <button class="btn" id="vlistClose">Close</button>
 </dialog>
 
 <!-- Add vendor -->
@@ -368,7 +388,7 @@
    never imports anything twice. Everything stays on this phone until sent. */
 
 // Shown in Menu > About. Keep it the same as VERSION in sw.js.
-const APP_VERSION = 'salesbook-19';
+const APP_VERSION = 'salesbook-20';
 const KEY = 'salesbook.v1';
 const $ = id => document.getElementById(id);
 
@@ -1450,6 +1470,43 @@ $('mResend').onclick = () => {
     { sales: db.sales.map(s => s.uid), payments: db.payments.map(p => p.uid) });
 };
 $('mItems').onclick = () => openItems();
+
+/* ---------- vendors' commission ---------- */
+let vlistName = '';   // the vendor in the boxes ('' = none)
+function vlistBoxes(name) {
+  vlistName = name || '';
+  const v = vlistName ? vendorBy(null, vlistName) : null;
+  $('vlistName').value = v ? v.name : '';
+  $('vlistPct').value = v ? String(v.pct) : '';
+  for (const id of ['vlistPct', 'vlistSave', 'vlistCancel']) $(id).disabled = !v;
+  if (v) { $('vlistPct').focus(); $('vlistPct').select(); }
+}
+function fillVendorList() {
+  const list = $('vlist'), vs = sortedVendors().filter(v => !v.own);
+  list.innerHTML = vs.length ? '' : '<p class="empty">No vendors yet: Load Vendor List or Add a Vendor.</p>';
+  for (const v of vs) {
+    const row = document.createElement('div');
+    row.className = 'line' + (v.name === vlistName ? ' sel' : '');
+    row.style.cursor = 'pointer';
+    row.innerHTML = `<span class="what">${escapeHtml(v.name)}</span><span class="uses">${v.pct}%</span>`;
+    row.onclick = () => { vlistBoxes(v.name); fillVendorList(); };
+    list.appendChild(row);
+  }
+}
+$('mVendors').onclick = () => { $('menuDlg').close(); vlistBoxes(''); fillVendorList(); $('vlistDlg').showModal(); };
+$('vlistCancel').onclick = () => { vlistBoxes(''); fillVendorList(); };
+$('vlistSave').onclick = () => {
+  const v = vendorBy(null, vlistName);
+  if (!v) return;
+  const pct = parsePct($('vlistPct').value);
+  if (isNaN(pct)) return toast('Commission % must be between 0 and 100');
+  v.pct = pct;
+  save();
+  if ($('vendor').value === v.name) showVendorPct();   // the sale being written up follows
+  toast(`${v.name}: ${pct}%`);
+  vlistBoxes(''); fillVendorList();
+};
+$('vlistClose').onclick = () => $('vlistDlg').close();
 $('itemsVendor').onchange = fillItems;
 $('itemsClose').onclick = () => $('itemsDlg').close();
 $('itemsOnce').onclick = () => {
